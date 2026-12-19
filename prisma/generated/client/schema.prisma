@@ -1,0 +1,67 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated/client"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Song {
+  id          String   @id @default(cuid())
+  title       String
+  artist      String
+  originalKey String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sections Section[]
+  setlists SetlistSong[]
+}
+
+model Section {
+  id         String @id @default(cuid())
+  songId     String
+  song       Song   @relation(fields: [songId], references: [id], onDelete: Cascade)
+  type       String
+  label      String
+  orderIndex Int
+
+  lines ChordLine[]
+}
+
+model ChordLine {
+  id        String  @id @default(cuid())
+  sectionId String
+  section   Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  lineIndex Int
+  text      String
+
+  chords Chord[]
+}
+
+model Chord {
+  id          String    @id @default(cuid())
+  chordLineId String
+  chordLine   ChordLine @relation(fields: [chordLineId], references: [id], onDelete: Cascade)
+  position    Int
+  chord       String
+}
+
+model Setlist {
+  id        String        @id @default(cuid())
+  name      String
+  date      DateTime      @default(now())
+  songs     SetlistSong[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model SetlistSong {
+  id         String  @id @default(cuid())
+  setlistId  String
+  setlist    Setlist @relation(fields: [setlistId], references: [id], onDelete: Cascade)
+  songId     String
+  song       Song    @relation(fields: [songId], references: [id], onDelete: Cascade)
+  orderIndex Int
+}
