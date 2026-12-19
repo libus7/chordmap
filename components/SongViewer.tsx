@@ -1,13 +1,79 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import AutoScrollToolbar from './AutoScrollToolbar';
+import ProfileSwitcher, { PlayerProfile } from './ProfileSwitcher';
 
-type PlayerProfile = 'singer' | 'bassist' | 'guitarist';
+const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const NOTES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const KEY_OPTIONS = [
+  'C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B',
+  'Am', 'Bbm', 'Bm', 'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m',
+];
 
-// ... keep your existing NOTES_SHARP, NOTES_FLAT, transposeChord, getSemitoneDistance ...
-// ... keep your existing SongSection and SongViewerProps interfaces ...
+function parseKey(key?: string | null): { root: string; isMinor: boolean } | null {
+  if (!key) return null;
+  const match = key.trim().match(/^([A-G][b#]?)(m)?$/);
+  if (!match) return null;
+  return { root: match[1], isMinor: Boolean(match[2]) };
+}
+
+function getNoteIndex(note: string): number {
+  const parsed = parseKey(note);
+  const root = parsed ? parsed.root : note.trim();
+  const sharpIdx = NOTES_SHARP.indexOf(root);
+  if (sharpIdx !== -1) return sharpIdx;
+  return NOTES_FLAT.indexOf(root);
+}
+
+function transposeChord(chordStr: string, semitones: number): string {
+  if (!chordStr) return '';
+  const match = chordStr.match(/^([A-G][b#]?)(.*)$/);
+  if (!match) return chordStr;
+
+  const [, root, modifier] = match;
+  const index = getNoteIndex(root);
+  if (index === -1) return chordStr;
+
+  const newIndex = (((index + semitones) % 12) + 12) % 12;
+  return `${NOTES_SHARP[newIndex]}${modifier}`;
+}
+
+function getSemitoneDistance(fromKey?: string | null, toKey?: string | null): number {
+  if (!fromKey || !toKey) return 0;
+  const fromIdx = getNoteIndex(fromKey);
+  const toIdx = getNoteIndex(toKey);
+  if (fromIdx === -1 || toIdx === -1) return 0;
+  return (toIdx - fromIdx + 12) % 12;
+}
+
+interface SongSection {
+  id: string;
+  type: string;
+  label: string;
+  orderIndex: number;
+  lines: Array<{
+    id: string;
+    lineIndex: number;
+    text: string;
+    chords: Array<{
+      id: string;
+      position: number;
+      chord: string;
+    }>;
+  }>;
+}
+
+interface SongViewerProps {
+  initialSong: {
+    id: string;
+    title: string;
+    artist: string;
+    originalKey: string;
+    sections: SongSection[];
+  };
+}
 
 export default function SongViewer({ initialSong }: SongViewerProps) {
   const [sections, setSections] = useState<SongSection[]>(initialSong.sections);
@@ -15,56 +81,42 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
   const [profile, setProfile] = useState<PlayerProfile>('bassist');
   const [capoFret, setCapoFret] = useState<number>(0);
 
-  // Remember the user's profile on this device
   useEffect(() => {
-    const saved = localStorage.getItem('chordmap-profile') as PlayerProfile | null;
-    if (saved === 'singer' || saved === 'bassist' || saved === 'guitarist') {
-      setProfile(saved);
-    }
-  }, []);
+    setSections(initialSong.sections);
+    setCurrentKey(initialSong.originalKey);
+    setCapoFret(0);
+  }, [initialSong.id, initialSong.originalKey, initialSong.sections]);
 
-  const handleProfileChange = (next: PlayerProfile) => {
-    setProfile(next);
-    localStorage.setItem('chordmap-profile', next);
-  };
-
-  // Base transposition to the band's concert key
   const concertSemitones = getSemitoneDistance(initialSong.originalKey, currentKey);
-  // Guitarists shift chord shapes DOWN by the capo fret to keep sounding in concertKey
   const displayedSemitones =
     profile === 'guitarist' ? concertSemitones - capoFret : concertSemitones;
 
-  // ... keep handleDragEnd and scrollToSection ...
+  const handleDragEnd = (result: DropResult) => {
+    if (!result.destination) return;
+    const items = Array.from(sections);
+    const [reordered] = items.splice(result.source.index, 1);
+    items.splice(result.destination.index, 0, reordered);
+    setSections(items);
+  };
+
+  const scrollToSection = (sectionId: string) => {
+    document
+      .getElementById(`section-${sectionId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <div className="w-full flex flex-col items-center">
-      {/* Song Header, Profile Switcher, Key & Capo Controls */}
+      {/* Header & Controls */}
       <div className="w-full bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{initialSong.title}</h1>
             <p className="text-gray-500 font-medium">{initialSong.artist}</p>
           </div>
-
-          {/* Profile Toggle */}
-          <div className="flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200">
-            {(['singer', 'bassist', 'guitarist'] as PlayerProfile[]).map((role) => (
-              <button
-                key={role}
-                onClick={() => handleProfileChange(role)}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold capitalize transition ${
-                  profile === role
-                    ? 'bg-white text-blue-700 shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                {role}
-              </button>
-            ))}
-          </div>
+          <ProfileSwitcher profile={profile} onChange={setProfile} />
         </div>
 
-        {/* Key & Capo Row */}
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-gray-100">
           <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
             <label className="text-xs font-bold uppercase tracking-wider text-gray-600">
@@ -75,13 +127,17 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
               onChange={(e) => setCurrentKey(e.target.value)}
               className="bg-white border border-gray-300 rounded-md px-2.5 py-1 text-sm font-semibold text-gray-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
-              {['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'].map((key) => (
+              {KEY_OPTIONS.map((key) => (
                 <option key={key} value={key}>
                   {key}
                 </option>
               ))}
             </select>
           </div>
+
+          <span className="text-xs font-medium text-gray-500">
+            Orig: <strong className="text-gray-800">{initialSong.originalKey}</strong>
+          </span>
 
           {profile === 'guitarist' && (
             <div className="flex items-center gap-2 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200">
@@ -94,7 +150,7 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
                 className="bg-white border border-blue-300 rounded-md px-2.5 py-1 text-sm font-semibold text-gray-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
               >
                 <option value={0}>None</option>
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((fret) => (
+                {Array.from({ length: 11 }, (_, i) => i + 1).map((fret) => (
                   <option key={fret} value={fret}>
                     Fret {fret}
                   </option>
@@ -110,36 +166,83 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
         </div>
       </div>
 
-      {/* ... keep your Quick-Jump Navigation Bar ... */}
-
-      {/* Inside your Draggable section card's line mapping: */}
-      {/*
-      <div className="space-y-4 font-mono text-sm">
-        {section.lines.map((line) => (
-          <div
-            key={line.id}
-            className={`relative pb-1 ${profile === 'singer' ? 'pt-0' : 'pt-4'}`}
+      {/* Sticky Quick-Jump Navigation Bar */}
+      <div className="sticky top-4 z-40 w-full bg-white/95 backdrop-blur-md py-3 mb-6 border border-gray-200 shadow-sm rounded-xl px-4 flex items-center space-x-2 overflow-x-auto">
+        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider mr-2">Jump:</span>
+        {sections.map((section, index) => (
+          <button
+            key={section.id || index}
+            onClick={() => scrollToSection(section.id)}
+            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition whitespace-nowrap"
           >
-            {profile !== 'singer' && (
-              <div className="flex space-x-3 text-blue-700 font-bold text-xs absolute top-0">
-                {line.chords.map((c) => (
-                  <span key={c.id}>
-                    {transposeChord(c.chord, displayedSemitones)}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div
-              className={`font-sans text-gray-800 ${
-                profile === 'singer' ? 'text-lg leading-relaxed' : ''
-              }`}
-            >
-              {line.text}
-            </div>
-          </div>
+            {section.label || section.type}
+          </button>
         ))}
       </div>
-      */}
+
+      {/* Reorderable Section Cards */}
+      <DragDropContext onDragEnd={handleDragEnd}>
+        <Droppable droppableId="song-sections">
+          {(provided) => (
+            <div {...provided.droppableProps} ref={provided.innerRef} className="w-full space-y-4">
+              {sections.map((section, index) => (
+                <Draggable key={section.id} draggableId={section.id} index={index}>
+                  {(provided) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.draggableProps}
+                      id={`section-${section.id}`}
+                      className="w-full bg-white rounded-2xl shadow-sm border border-gray-200 p-6 relative"
+                    >
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center space-x-3">
+                          <div
+                            {...provided.dragHandleProps}
+                            className="text-gray-400 hover:text-gray-600 cursor-grab"
+                          >
+                            ⠿
+                          </div>
+                          <h3 className="text-sm font-bold uppercase tracking-wider text-blue-600">
+                            {section.label || section.type}
+                          </h3>
+                        </div>
+                        <span className="text-xs text-gray-400">Drag to reorder</span>
+                      </div>
+
+                      <div className="space-y-4 font-mono text-sm">
+                        {section.lines.map((line) => (
+                          <div
+                            key={line.id}
+                            className={`relative pb-1 ${profile === 'singer' ? 'pt-0' : 'pt-4'}`}
+                          >
+                            {profile !== 'singer' && (
+                              <div className="flex space-x-3 text-blue-700 font-bold text-xs absolute top-0">
+                                {line.chords.map((c) => (
+                                  <span key={c.id}>
+                                    {transposeChord(c.chord, displayedSemitones)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div
+                              className={`font-sans text-gray-800 ${
+                                profile === 'singer' ? 'text-lg leading-relaxed' : ''
+                              }`}
+                            >
+                              {line.text}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Draggable>
+              ))}
+              {provided.placeholder}
+            </div>
+          )}
+        </Droppable>
+      </DragDropContext>
 
       <AutoScrollToolbar />
     </div>
