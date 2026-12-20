@@ -1,4 +1,13 @@
 @import "tailwindcss";
+@media print {
+  @page {
+    margin: 0.6in;
+  }
+
+  body {
+    background: #ffffff;
+  }
+}
 
 :root {
   background-color: #f3f4f6;

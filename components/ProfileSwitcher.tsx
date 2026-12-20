@@ -31,7 +31,7 @@ export default function ProfileSwitcher({
   };
 
   return (
-    <div className="flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200">
+    <div className="flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200 print:hidden">
       {PROFILES.map((role) => (
         <button
           key={role}

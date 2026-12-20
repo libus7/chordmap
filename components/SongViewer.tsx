@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import AutoScrollToolbar from './AutoScrollToolbar';
 import ProfileSwitcher, { PlayerProfile } from './ProfileSwitcher';
+import SectionLyricsEditor from './SectionLyricsEditor';
 
 const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const NOTES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -75,16 +76,47 @@ interface SongViewerProps {
   };
 }
 
+interface ChordPlacement {
+  id: string;
+  position: number;
+  chord: string;
+}
+
+function buildChordLine(chords: ChordPlacement[], semitones: number, lineLength: number) {
+  const sorted = [...chords]
+    .map((c) => ({
+      id: c.id,
+      pos: Math.min(Math.max(0, c.position), Math.max(0, lineLength)),
+      label: transposeChord(c.chord, semitones),
+    }))
+    .sort((a, b) => a.pos - b.pos);
+
+  const slots: Array<{ id: string; label: string; spacesBefore: number }> = [];
+  let cursor = 0;
+
+  for (const item of sorted) {
+    // At least 1 space between adjacent chords so they don't fuse
+    const target = slots.length === 0 ? item.pos : Math.max(item.pos, cursor + 1);
+    const spacesBefore = Math.max(0, target - cursor);
+    slots.push({ id: item.id, label: item.label, spacesBefore });
+    cursor = target + item.label.length;
+  }
+
+  return slots;
+}
+
 export default function SongViewer({ initialSong }: SongViewerProps) {
   const [sections, setSections] = useState<SongSection[]>(initialSong.sections);
   const [currentKey, setCurrentKey] = useState(initialSong.originalKey);
   const [profile, setProfile] = useState<PlayerProfile>('bassist');
   const [capoFret, setCapoFret] = useState<number>(0);
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
 
   useEffect(() => {
     setSections(initialSong.sections);
     setCurrentKey(initialSong.originalKey);
     setCapoFret(0);
+    setEditingSectionId(null);
   }, [initialSong.id, initialSong.originalKey, initialSong.sections]);
 
   const concertSemitones = getSemitoneDistance(initialSong.originalKey, currentKey);
@@ -114,7 +146,16 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
             <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{initialSong.title}</h1>
             <p className="text-gray-500 font-medium">{initialSong.artist}</p>
           </div>
-          <ProfileSwitcher profile={profile} onChange={setProfile} />
+          <div className="flex items-center gap-2 print:hidden">
+            <ProfileSwitcher profile={profile} onChange={setProfile} />
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
+            >
+              Print / PDF
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-gray-100">
@@ -194,7 +235,7 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
                       id={`section-${section.id}`}
                       className="w-full bg-white rounded-2xl shadow-sm border border-gray-200 p-6 relative"
                     >
-                      <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center justify-between mb-4 gap-3">
                         <div className="flex items-center space-x-3">
                           <div
                             {...provided.dragHandleProps}
@@ -206,36 +247,84 @@ export default function SongViewer({ initialSong }: SongViewerProps) {
                             {section.label || section.type}
                           </h3>
                         </div>
-                        <span className="text-xs text-gray-400">Drag to reorder</span>
+                        <div className="flex items-center gap-3 print:hidden">
+                          {editingSectionId !== section.id && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingSectionId(section.id)}
+                              className="text-xs font-semibold text-blue-600 hover:text-blue-800 px-2.5 py-1 rounded-md hover:bg-blue-50 transition"
+                            >
+                              Edit Lyrics
+                            </button>
+                          )}
+                          <span className="text-xs text-gray-400">Drag to reorder</span>
+                        </div>
                       </div>
 
-                      <div className="space-y-4 font-mono text-sm">
-                        {section.lines.map((line) => (
-                          <div
-                            key={line.id}
-                            className={`relative pb-1 ${profile === 'singer' ? 'pt-0' : 'pt-4'}`}
-                          >
-                            {profile !== 'singer' && (
-                              <div className="flex space-x-3 text-blue-700 font-bold text-xs absolute top-0">
-                                {line.chords.map((c) => (
-                                  <span key={c.id}>
-                                    {transposeChord(c.chord, displayedSemitones)}
-                                  </span>
-                                ))}
+                      {editingSectionId === section.id ? (
+                        <SectionLyricsEditor
+                          songId={initialSong.id}
+                          sectionId={section.id}
+                          sectionLabel={section.label || section.type}
+                          lines={section.lines}
+                          onCancel={() => setEditingSectionId(null)}
+                          onSaved={(savedSectionId, updatedLines) => {
+                            const byId = new Map(updatedLines.map((l) => [l.id, l.text]));
+                            setSections((prev) =>
+                              prev.map((sec) => {
+                                if (sec.id !== savedSectionId) return sec;
+                                return {
+                                  ...sec,
+                                  lines: sec.lines.map((line) => {
+                                    if (!byId.has(line.id)) return line;
+                                    const nextText = byId.get(line.id)!;
+                                    const maxPos = Math.max(0, nextText.length - 1);
+                                    return {
+                                      ...line,
+                                      text: nextText,
+                                      chords: line.chords.map((c) => ({
+                                        ...c,
+                                        position: Math.min(Math.max(0, c.position), maxPos),
+                                      })),
+                                    };
+                                  }),
+                                };
+                              })
+                            );
+                            setEditingSectionId(null);
+                          }}
+                        />
+                      ) : (
+                        <div className="space-y-4 font-mono text-sm overflow-x-auto">
+                          {section.lines.map((line) => {
+                            if (profile === 'singer') {
+                              return (
+                                <div key={line.id} className="font-sans text-lg leading-relaxed text-gray-800">
+                                  {line.text}
+                                </div>
+                              );
+                            }
+                          
+                            const chordSlots = buildChordLine(line.chords, displayedSemitones, line.text.length);
+                          
+                            return (
+                              <div key={line.id} className="leading-snug">
+                                <div className="whitespace-pre text-blue-700 font-bold text-xs select-none">
+                                  {chordSlots.map((slot) => (
+                                    <React.Fragment key={slot.id}>
+                                      {' '.repeat(slot.spacesBefore)}
+                                      <span>{slot.label}</span>
+                                    </React.Fragment>
+                                  ))}
+                                </div>
+                                <div className="whitespace-pre text-gray-800">{line.text}</div>
                               </div>
-                            )}
-                            <div
-                              className={`font-sans text-gray-800 ${
-                                profile === 'singer' ? 'text-lg leading-relaxed' : ''
-                              }`}
-                            >
-                              {line.text}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                            );
+                          })}
+                        </div>
+                      )}
+                  </div>
+                )}
                 </Draggable>
               ))}
               {provided.placeholder}

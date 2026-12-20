@@ -1,90 +1,131 @@
 'use server';
 
-import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
-
-export async function getSongsLibrary() {
-  return await prisma.song.findMany({
-    orderBy: { title: 'asc' },
-    include: { sections: true },
-  });
-}
+import { prisma } from '@/lib/prisma';
 
 export async function createSetlist(name: string, songIds: string[]) {
-  if (!name || songIds.length === 0) return;
+  const trimmedName = name.trim();
+  const orderedIds = Array.from(new Set(songIds));
 
-  await prisma.setlist.create({
-    data: {
-      name,
-      songs: {
-        create: songIds.map((id, index) => ({
-          songId: id,
-          orderIndex: index,
+  if (!trimmedName || orderedIds.length === 0) {
+    return { ok: false, error: 'Setlist name and at least one song are required.' };
+  }
+
+  try {
+    const setlist = await prisma.$transaction(async (tx) => {
+      const created = await tx.setlist.create({
+        data: { name: trimmedName },
+      });
+
+      await tx.setlistSong.createMany({
+        data: orderedIds.map((songId, orderIndex) => ({
+          setlistId: created.id,
+          songId,
+          orderIndex,
         })),
-      },
+      });
+
+      return created;
+    });
+
+    revalidatePath('/');
+    return { ok: true, id: setlist.id };
+  } catch (err) {
+    console.error('Failed to create setlist:', err);
+    return { ok: false, error: 'Could not create setlist.' };
+  }
+}
+
+export async function getSongsLibrary() {
+  return prisma.song.findMany({
+    orderBy: { title: 'asc' },
+    select: {
+      id: true,
+      title: true,
+      artist: true,
+      originalKey: true,
     },
   });
-
-  revalidatePath('/');
 }
 
 export async function getSetlists() {
-  return await prisma.setlist.findMany({
+  return prisma.setlist.findMany({
+    orderBy: { date: 'desc' },
     include: {
       songs: {
-        include: { song: true },
         orderBy: { orderIndex: 'asc' },
+        include: {
+          song: {
+            select: {
+              id: true,
+              title: true,
+              artist: true,
+              originalKey: true,
+            },
+          },
+        },
       },
     },
-    orderBy: { createdAt: 'desc' },
   });
-}
-
-export async function deleteSetlist(setlistId: string) {
-  await prisma.setlist.delete({
-    where: { id: setlistId },
-  });
-  revalidatePath('/');
-}
-
-// --- NEW ACTION: Update Setlist (Reorder, Rename, Add/Remove Songs) ---
-
-export interface SetlistSongInput {
-  songId: string;
-  customTitle?: string | null;
 }
 
 export async function updateSetlist(
   setlistId: string,
   name: string,
-  songItems: SetlistSongInput[]
+  songIds: string[]
 ) {
-  if (!setlistId || !name) return;
+  const trimmedName = name.trim();
+  if (!setlistId || !trimmedName) {
+    return { ok: false, error: 'Setlist ID and name are required.' };
+  }
 
-  await prisma.$transaction(async (tx) => {
-    // 1. Update the setlist title/name
-    await tx.setlist.update({
-      where: { id: setlistId },
-      data: { name },
-    });
+  const orderedIds = Array.from(new Set(songIds));
 
-    // 2. Remove existing setlist-song relationships
-    await tx.setlistSong.deleteMany({
-      where: { setlistId },
-    });
-
-    // 3. Re-create relationships with updated orderIndex and optional customTitle
-    if (songItems.length > 0) {
-      await tx.setlistSong.createMany({
-        data: songItems.map((item, index) => ({
-          setlistId,
-          songId: item.songId,
-          orderIndex: index,
-          customTitle: item.customTitle || null,
-        })),
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.setlist.update({
+        where: { id: setlistId },
+        data: { name: trimmedName },
       });
-    }
-  });
 
-  revalidatePath('/');
+      await tx.setlistSong.deleteMany({
+        where: { setlistId },
+      });
+
+      if (orderedIds.length > 0) {
+        await tx.setlistSong.createMany({
+          data: orderedIds.map((songId, orderIndex) => ({
+            setlistId,
+            songId,
+            orderIndex,
+          })),
+        });
+      }
+    });
+
+    revalidatePath('/');
+    return { ok: true };
+  } catch (err) {
+    console.error('Failed to update setlist:', err);
+    return { ok: false, error: 'Could not update setlist.' };
+  }
+}
+
+export async function deleteSetlist(setlistId: string) {
+  if (!setlistId) {
+    return { ok: false, error: 'Setlist ID is required.' };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.setlistSong.deleteMany({ where: { setlistId } });
+      await tx.setlist.delete({ where: { id: setlistId } });
+    });
+
+    revalidatePath('/');
+    return { ok: true };
+  } catch (err) {
+    console.error('Failed to delete setlist:', err);
+    return { ok: false, error: 'Could not delete setlist.' };
+  }
 }
