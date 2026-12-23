@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
+    "@neon/config": "^1.18.1",
+    "@neon/env": "^2.1.30",
     "@prisma/adapter-better-sqlite3": "^7.10.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.0",
