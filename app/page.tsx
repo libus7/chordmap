@@ -6,7 +6,6 @@ import { prisma } from '@/lib/prisma';
 import { getSongsLibrary, getSetlists } from '@/app/setlist-actions';
 import { redirect } from 'next/navigation';
 
-export const dynamic = 'force-dynamic';
 export const instant = false;
 
 interface PageProps {

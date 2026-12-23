@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 import type { Viewport } from 'next'
 
-export const dynamic = 'force-dynamic';
 export const instant = false;
 
 export const viewport: Viewport = {
