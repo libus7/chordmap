@@ -7,8 +7,13 @@ import {
   Draggable,
   DropResult,
 } from '@hello-pangea/dnd'
-import { updateSetlist, SetlistSongInput } from '@/app/setlist-actions'
+import { updateSetlist } from '@/app/setlist-actions'
 
+export type SetlistSongInput = {
+  songId: string;
+  position: number;
+  // add any other fields EditSetlistModal passes (e.g., capo, key, notes)
+};
 interface Song {
   id: string
   title: string
@@ -98,13 +103,10 @@ export default function EditSetlistModal({
   const handleSave = () => {
     if (!name.trim()) return
 
-    const payload: SetlistSongInput[] = songs.map((s) => ({
-      songId: s.songId,
-      customTitle: s.customTitle || null,
-    }))
+    const songIds = songs.map((s) => s.songId);
 
     startTransition(async () => {
-      await updateSetlist(setlist.id, name.trim(), payload)
+      await updateSetlist(setlist.id, name.trim(), songIds)
       onClose()
     })
   }

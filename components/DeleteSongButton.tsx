@@ -22,10 +22,7 @@ export default function DeleteSongButton({
     setError(null);
     startTransition(async () => {
       const result = await deleteSong(songId);
-      if (!result.ok) {
-        setError(result.error ?? 'Delete failed.');
-        return;
-      }
+      if (!result) return;
       setConfirming(false);
       onDeleted?.(songId);
     });
