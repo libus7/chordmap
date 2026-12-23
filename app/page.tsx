@@ -6,8 +6,6 @@ import { prisma } from '@/lib/prisma';
 import { getSongsLibrary, getSetlists } from '@/app/setlist-actions';
 import { redirect } from 'next/navigation';
 
-export const instant = false;
-
 interface PageProps {
   searchParams: Promise<{ songId?: string }>;
 }

@@ -1,8 +1,5 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import type { Viewport } from 'next'
-
-export const instant = false;
 
 export const viewport: Viewport = {
   width: 'device-width',
