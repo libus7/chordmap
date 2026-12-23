@@ -12,6 +12,23 @@ interface PageProps {
   searchParams: Promise<{ songId?: string }>;
 }
 
+// Inner component to handle Library & Setlists DB queries inside Suspense
+async function LibraryContent() {
+  const songs = await getSongsLibrary();
+  const setlists = await getSetlists();
+
+  return (
+    <LibraryAndSetlists
+      songs={songs}
+      setlists={setlists}
+      onSelectSong={async (id) => {
+        'use server';
+        redirect(`/?songId=${id}`);
+      }}
+    />
+  );
+}
+
 // Inner component to handle searchParams safely inside Suspense
 async function SongDisplayContent({ searchParams }: PageProps) {
   const resolvedParams = await searchParams;
@@ -55,10 +72,7 @@ async function SongDisplayContent({ searchParams }: PageProps) {
   );
 }
 
-export default async function Page({ searchParams }: PageProps) {
-  const songs = await getSongsLibrary();
-  const setlists = await getSetlists();
-
+export default function Page({ searchParams }: PageProps) {
   return (
     <main className="w-full min-h-screen bg-gray-100 p-4 sm:p-8 flex flex-col items-center">
       <div className="w-full max-w-4xl flex justify-between items-center mb-6">
@@ -66,14 +80,9 @@ export default async function Page({ searchParams }: PageProps) {
         <SongForm />
       </div>
 
-      <LibraryAndSetlists 
-        songs={songs} 
-        setlists={setlists} 
-        onSelectSong={async (id) => {
-          'use server';
-          redirect(`/?songId=${id}`);
-        }} 
-      />
+      <Suspense fallback={<div className="text-gray-500 mb-6">Loading library...</div>}>
+        <LibraryContent />
+      </Suspense>
 
       <Suspense fallback={<div className="text-gray-500 mt-6">Loading song chart...</div>}>
         <SongDisplayContent searchParams={searchParams} />
