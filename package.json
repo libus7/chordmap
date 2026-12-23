@@ -3,10 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "build": "prisma generate --config prisma7.config.ts && next build",
+    "postinstall": "prisma generate --config prisma7.config.ts"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
